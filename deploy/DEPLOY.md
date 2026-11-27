@@ -289,6 +289,32 @@ working tree on the server is no longer the source of what runs.
 | Status | `docker compose ps` |
 | Shell in container | `docker compose exec bot sh` |
 
+### Rotating the KeyCRM API key
+
+A revoked key shows up as `401 Unauthorized` from `openapi.keycrm.app` in
+`docker compose logs`, on every sync cycle. The same key is also used by the
+second project on this box, `/opt/key-api-bot` (its `bot` and `web` services),
+so both have to move together.
+
+From the laptop, in zsh. The key is typed without echo and travels on ssh
+stdin, so it lands in no shell history, no `ps` and no chat:
+
+```bash
+read -rs "K?New KeyCRM key: "; echo; printf '%s' "$K" | ssh -i ~/.ssh/id_ed25519_vps root@89.167.20.30 /root/keycrm_key_rotate.sh; unset K
+```
+
+The script is [`keycrm_key_rotate.sh`](keycrm_key_rotate.sh), installed as
+`/root/keycrm_key_rotate.sh` (`scp` it again after changing it). It writes
+nothing unless KeyCRM answers 200 to the new key. It backs up each `.env` to
+`/root/env-backups/<project>/`, replaces only the `KEYCRM_API_KEY` line, and
+recreates only the services that read the key. A project whose `:latest` image
+was rebuilt under a running container is left alone, because recreating it
+would roll out new code along with the key. Running it twice is harmless.
+
+The incremental sync resumes from its last successful window, so orders that
+changed while the key was dead arrive on the first cycle after the restart.
+Update the local `.env` too: scripts run from the laptop read it.
+
 ## Restoring from a backup
 
 Stop the bot first — replacing the file under a running poller corrupts it.
